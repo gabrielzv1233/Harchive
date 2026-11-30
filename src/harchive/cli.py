@@ -21,6 +21,7 @@ def main():
     record.add_argument("--url")
     record.add_argument("--channel", choices=["chrome", "msedge", "chromium"])
     record.add_argument("--max-body-mb", type=int, default=16)
+    record.add_argument("--include-post-data", action="store_true", help="Retain redacted JSON/form request data; review before sharing")
     serve = sub.add_parser("serve", help="Start HTTP API and export UI")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
@@ -50,7 +51,7 @@ def main():
         from .recorder import record
         domains = [x.strip().lower() for x in args.domains.split(",") if x.strip()]
         asyncio.run(record(store, args.name, domains, args.browser_profile,
-                           args.url, args.max_body_mb, args.channel))
+                           args.url, args.max_body_mb, args.channel, args.include_post_data))
     elif args.command == "serve":
         from .api import create_app
         from waitress import serve
