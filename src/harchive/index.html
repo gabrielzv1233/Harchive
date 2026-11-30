@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Harchive</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui;background:#111318;color:#e5e7eb}body{max-width:1250px;margin:24px auto;padding:0 16px}h1{font-size:26px;margin-bottom:4px}p{color:#aab0bd}section{background:#1b1e25;border:1px solid #343945;border-radius:10px;padding:16px;margin:16px 0}button,input,select,textarea{font:inherit;color:inherit;background:#252a34;border:1px solid #484f5e;border-radius:6px;padding:9px;box-sizing:border-box}button{cursor:pointer}button:hover{background:#363d49}button:disabled{opacity:.5;cursor:wait}textarea{width:100%;min-height:240px;font:13px monospace}input,select{min-width:0}label{display:block;font-size:13px;color:#aab0bd;margin:8px 0 4px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row button{flex:0 0 auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:7px;border-bottom:1px solid #343945;overflow-wrap:anywhere}th{color:#aab0bd}.scroll{overflow:auto;max-height:520px}.notice{white-space:pre-wrap;color:#b8c4d8}.small{font-size:12px}.primary{background:#315c9d}#url{width:100%}
+</style></head>
+<body><h1>Harchive</h1><p>Record once, filter and export whenever you need.</p>
+<section><label>JWT bearer token (only if configured)</label><div class="row"><input id="token" type="password" autocomplete="off" placeholder="Paste token here"><button id="reload">Connect / Refresh</button></div><p class="small">Token stays in this page's memory. Captures are recorded from the CLI.</p></section>
+<section><label>Capture</label><select id="capture" style="width:100%"></select><label>Export profile</label><div class="row"><select id="profile"></select><input id="name" placeholder="New or existing profile name"><button id="save">Save profile</button><button id="del">Delete selected</button></div>
+<label>Filter settings (JSON)</label><textarea id="settings" spellcheck="false"></textarea>
+<p class="small">Include groups are ORed; fields inside each group are ANDed. Exclude groups remove matches. Fields: domain, url, method, resource_type, status, mime, size, body_state. Operators: =, ==, !=, &gt;, &gt;=, &lt;, &lt;=, in, prefix, contains, glob.</p>
+<div class="row"><button id="preview">Preview</button><button id="export" class="primary">Export HAR ZIP</button></div><p id="notice" class="notice" role="status"></p></section>
+<section><div class="row"><strong id="count">Matching requests</strong><button id="more" disabled>Next page</button></div><div class="scroll"><table><thead><tr><th>Status</th><th>Method</th><th>Type</th><th>URL</th><th>MIME</th><th>Bytes</th><th>Body</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<script>
+const $=id=>document.getElementById(id);let profiles=[],cursor=null,previewSettings=null,previewCapture=null;
+function notice(s){$('notice').textContent=s}
+async function api(path,method='GET',data){
+ const headers={};const token=$('token').value.trim();if(token)headers.Authorization='Bearer '+token;
+ if(data!==undefined)headers['Content-Type']='application/json';
+ const r=await fetch(path,{method,headers,body:data===undefined?undefined:JSON.stringify(data)});
+ if(!r.ok){let error;try{error=(await r.json()).error}catch{}throw Error(error||r.status+' '+r.statusText)}return r;
+}
+function options(el,items,selected){el.replaceChildren();for(const [value,label] of items){const o=document.createElement('option');o.value=value;o.textContent=label;el.append(o)}if(items.some(x=>x[0]===selected))el.value=selected}
+function loadProfile(){const p=profiles.find(p=>p.name===$('profile').value);if(p){$('name').value=p.name;$('settings').value=JSON.stringify(p.settings,null,2)}}
+async function reload(){const selected=$('profile').value,cid=$('capture').value;const [c,p]=await Promise.all([api('/api/captures').then(r=>r.json()),api('/api/profiles').then(r=>r.json())]);profiles=p;options($('capture'),c.map(x=>[x.id,x.name+' | '+x.state+' | '+x.requests+' requests']),cid);options($('profile'),p.map(x=>[x.name,x.name]),selected||'Research');loadProfile();notice('Connected')}
+async function preview(next=false){if(!next){previewSettings=JSON.parse($('settings').value);previewCapture=$('capture').value;cursor=0}if(!previewCapture)throw Error('Select a capture');const result=await api('/api/captures/'+encodeURIComponent(previewCapture)+'/preview','POST',{settings:previewSettings,after:cursor||0}).then(r=>r.json());$('rows').replaceChildren();for(const item of result.items){const tr=document.createElement('tr');for(const k of ['status','method','resource_type','url','mime','size','body_state']){const td=document.createElement('td');td.textContent=item[k]??'';tr.append(td)}$('rows').append(tr)}cursor=result.next;$('more').disabled=cursor===null;$('count').textContent=result.count+' matching requests';notice('Showing '+result.items.length+' requests')}
+function run(fn){return async()=>{try{await fn()}catch(e){notice(e.message)}}}
+$('reload').onclick=run(reload);$('profile').onchange=loadProfile;$('preview').onclick=run(()=>preview());$('more').onclick=run(()=>preview(true));
+$('save').onclick=run(async()=>{const n=$('name').value;await api('/api/profiles/'+encodeURIComponent(n),'PUT',JSON.parse($('settings').value));await reload();$('profile').value=n;loadProfile();notice('Saved '+n)});
+$('del').onclick=run(async()=>{const n=$('profile').value;if(!n||!confirm('Delete profile '+n+'?'))return;await api('/api/profiles/'+encodeURIComponent(n),'DELETE');await reload()});
+$('export').onclick=run(async()=>{const cid=$('capture').value;if(!cid)throw Error('Select a capture');$('export').disabled=true;notice('Generating HAR parts...');try{const r=await api('/api/captures/'+encodeURIComponent(cid)+'/export','POST',{settings:JSON.parse($('settings').value)});const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='harchive-export.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('Exported '+r.headers.get('X-Harchive-Parts')+' parts; '+r.headers.get('X-Harchive-Omitted-Bodies')+' oversized bodies omitted')}finally{$('export').disabled=false}});
+run(reload)();
+</script></body></html>
