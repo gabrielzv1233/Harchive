@@ -1,14 +1,23 @@
 """Record finished browser requests while the user navigates normally."""
 import asyncio
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from .privacy import eligible, headers, safe_url, REQUEST_HEADERS, RESPONSE_HEADERS
+from .privacy import eligible, headers, safe_url, REQUEST_HEADERS, RESPONSE_HEADERS, SECRET
 from .filters import profile_name
 
 
-def entry_for(request, response, error=None):
+def redact_json(value):
+    if isinstance(value, dict):
+        return {k: "[REDACTED]" if SECRET.search(k) else redact_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_json(v) for v in value]
+    return value
+
+
+def entry_for(request, response, error=None, include_post_data=False):
     url = safe_url(request.url)
     parsed = urlsplit(url)
     req = headers(request.headers, REQUEST_HEADERS)
@@ -37,6 +46,20 @@ def entry_for(request, response, error=None):
                           "redirectURL": next((h["value"] for h in res if h["name"] == "location"), ""),
                           "headersSize": -1, "bodySize": -1},
              "cache": {}, "timings": timings, "_resourceType": request.resource_type}
+    if include_post_data and request.method not in ("GET", "HEAD"):
+        post = request.post_data
+        mime = request.headers.get("content-type", "").split(";", 1)[0].lower()
+        if post and len(post.encode("utf-8")) <= 65536:
+            try:
+                if mime == "application/json" or mime.endswith("+json"):
+                    body = json.dumps(redact_json(json.loads(post)), ensure_ascii=False, separators=(",", ":"))
+                    entry["request"]["postData"] = {"mimeType": mime, "text": body}
+                elif mime == "application/x-www-form-urlencoded":
+                    params = [{"name": k, "value": "[REDACTED]" if SECRET.search(k) else v}
+                              for k, v in parse_qsl(post, keep_blank_values=True, max_num_fields=1000)]
+                    entry["request"]["postData"] = {"mimeType": mime, "params": params}
+            except (ValueError, RecursionError):
+                entry["_postDataState"] = "unavailable"
     if error:
         entry["_failure"] = "request_failed"
     meta = {"url": url, "domain": parsed.hostname or "", "method": request.method,
@@ -45,7 +68,7 @@ def entry_for(request, response, error=None):
     return meta, entry
 
 
-async def record(store, name, domains, browser_profile, start_url, max_body_mb=16, channel=None):
+async def record(store, name, domains, browser_profile, start_url, max_body_mb=16, channel=None, include_post_data=False):
     from playwright.async_api import async_playwright
     profile_name(browser_profile)
     if not domains or any(not d or "/" in d or ":" in d for d in domains):
@@ -104,7 +127,7 @@ async def record(store, name, domains, browser_profile, start_url, max_body_mb=1
                 try:
                     async with gate:
                         response = None if failed else await request.response()
-                        meta, entry = entry_for(request, response, failed)
+                        meta, entry = entry_for(request, response, failed, include_post_data)
                         body = None
                         if response:
                             length = response.headers.get("content-length", "")
@@ -136,6 +159,9 @@ async def record(store, name, domains, browser_profile, start_url, max_body_mb=1
 
             def schedule(request, failed=False):
                 if not accepting or not eligible(request.url, domains):
+                    return
+                if len(tasks) >= 512:
+                    counts["errors"] += 1
                     return
                 task = asyncio.create_task(save(request, failed, len(tasks) >= 64))
                 tasks.add(task)
