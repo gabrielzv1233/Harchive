@@ -68,13 +68,35 @@ def entry_for(request, response, error=None, include_post_data=False):
     return meta, entry
 
 
-async def record(store, name, domains, browser_profile, start_url, max_body_mb=16, channel=None, include_post_data=False, auto_login=True):
+async def record(
+    store,
+    name,
+    domains,
+    browser_profile,
+    start_url,
+    max_body_mb=16,
+    channel=None,
+    include_post_data=False,
+    *,
+    mode="talon",
+    manual_login=False,
+    username=None,
+    password=None,
+    talon_base=None,
+):
     from playwright.async_api import async_playwright
+    from .login import TALON_BASE, TalonAuthError, authenticate_talon, is_login_html, is_login_path, is_talon_url
+
+    if mode not in ("talon", "generic"):
+        raise ValueError("mode must be 'talon' or 'generic'")
     profile_name(browser_profile)
     if not domains or any(not d or "/" in d or ":" in d for d in domains):
         raise ValueError("Specify allowed domains, e.g. talon.kirkwood.edu or *.example.org")
     if type(max_body_mb) is not int or not 1 <= max_body_mb <= 100:
         raise ValueError("max_body_mb must be 1-100")
+    base_url = talon_base or TALON_BASE
+    if mode == "talon" and start_url and not is_talon_url(start_url, base_url):
+        raise ValueError(f"Talon mode requires a URL on {base_url}; use generic mode for other sites.")
     maximum = max_body_mb*1024*1024
     profile_path = store.root / "profiles" / browser_profile
     profile_path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -91,16 +113,24 @@ async def record(store, name, domains, browser_profile, start_url, max_body_mb=1
         counts = {"requests": 0, "saved": 0, "unavailable": 0, "oversized": 0, "errors": 0}
         try:
             page = context.pages[0] if context.pages else await context.new_page()
-            if start_url:
-                await page.goto(start_url, wait_until="domcontentloaded")
-            from .login import login_talon
-            logged_in = False
-            if auto_login and start_url and urlsplit(start_url).hostname == "talon.kirkwood.edu":
-                print("Checking Talon login...", flush=True)
-                logged_in = await login_talon(page)
-            if logged_in:
-                print("Login successful.", flush=True)
+            if mode == "talon" and not manual_login:
+                print("Checking Talon authentication...", flush=True)
+                _, reused = await authenticate_talon(
+                    context,
+                    username=username,
+                    password=password,
+                    base_url=base_url,
+                )
+                print("Existing Talon session verified." if reused else "Talon login successful.", flush=True)
+                target_url = start_url or base_url
+                await page.goto(target_url, wait_until="domcontentloaded")
+                if not is_talon_url(page.url, base_url) or is_login_path(page.url) or is_login_html(
+                    {"content-type": "text/html"}, await page.content()
+                ):
+                    raise TalonAuthError("Talon navigation did not reach an authenticated page.")
             else:
+                if start_url:
+                    await page.goto(start_url, wait_until="domcontentloaded")
                 print("Sign in normally. Login is NOT recorded. Press Enter here to begin capture.", flush=True)
                 await asyncio.to_thread(input)
             cid = await asyncio.to_thread(store.begin, name, domains)

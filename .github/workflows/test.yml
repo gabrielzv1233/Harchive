@@ -14,5 +14,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv python install 3.14
       - run: uv sync
+      - name: Install Playwright Chromium (Linux)
+        if: runner.os == 'Linux'
+        run: uv run playwright install --with-deps chromium
+      - name: Install Playwright Chromium (Windows)
+        if: runner.os == 'Windows'
+        run: uv run playwright install chromium
       - run: uv run harchive --help
       - run: uv run python -m unittest discover -s tests -v

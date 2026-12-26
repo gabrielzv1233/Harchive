@@ -15,13 +15,33 @@ uv run playwright install chromium
 
 ## Record
 
-Run `uv run harchive record` for Talon defaults. Enter a capture name when prompted. Put `TALON_USERNAME` and `TALON_PASSWORD` in the local ignored `.env` (or use `HARCHIVE_USERNAME` and `HARCHIVE_PASSWORD`). Existing environment variables take precedence. The recorder attempts sign-in before capture and starts automatically when it recognizes the Talon home page. If sign-in requires MFA or cannot be completed automatically, finish it manually and press Enter. Use `--manual-login` to skip automatic sign-in. `HARCHIVE_DOMAINS`, `HARCHIVE_URL` and `HARCHIVE_BROWSER_PROFILE` override defaults.
+Copy `.env.example` to `.env` for local configuration (`.env` is gitignored; existing environment variables and CLI flags take precedence):
 
-```sh
-uv run harchive record --name "Talon research" --domains talon.kirkwood.edu --url https://talon.kirkwood.edu --browser-profile Talon
+```dotenv
+HARCHIVE_MODE=talon
+TALON_USERNAME=
+TALON_PASSWORD=
 ```
 
-If automatic sign-in is unavailable, sign in in the dedicated Chromium window, then press Enter in the terminal to start recording. Browse normally. Press Enter again to stop and flush completed requests. Wait for important downloads or requests to finish before stopping. The browser profile persists locally so subsequent sessions can reuse login state. Use `--channel chrome` to launch installed Chrome with a separate profile instead of bundled Chromium. Multiple domains can be comma-separated, with optional `*.example.org` subdomain patterns (the wildcard does not match the apex). No capture before explicit start; common authentication URLs are excluded. Captures are scoped to chosen hosts; do not record untrusted or unauthorized sessions.
+In Talon mode (`HARCHIVE_MODE=talon`, or default when no non-Talon URL/domain is specified), run:
+
+```sh
+uv run harchive record
+```
+
+Harchive loads `.env`, prompts for a capture name if `--name` is not supplied, launches the persistent Chromium profile (`Talon` by default), verifies any existing Talon session via `/d2l/api/lp/1.0/users/whoami`, and automatically reauthenticates via Playwright's browser-context HTTP client (`/d2l/loginh/` → `/d2l/lp/auth/login/login.d2l`) only when needed. Authentication shares cookies directly with Chromium, enforces same-origin redirects, never starts recording until authentication is verified, and never records or exports authentication requests or credentials. Once authenticated, Harchive navigates to Talon and begins recording immediately without requiring another Enter press.
+
+Use `--manual-login` in Talon mode if you want to sign in manually instead of using automatic authentication.
+
+For other websites, use generic mode (`HARCHIVE_MODE=generic` or `--mode generic`) with configurable domains and URLs:
+
+```sh
+uv run harchive record --mode generic --name "Site research" --domains example.org --url https://example.org --browser-profile Example
+```
+
+In generic mode, `--domains` (or `HARCHIVE_DOMAINS`) is required, automatic Talon login is disabled, and recording starts after you sign in manually and press Enter in the terminal. `HARCHIVE_DOMAINS`, `HARCHIVE_URL`, `HARCHIVE_BROWSER_PROFILE`, and `HARCHIVE_MODE` can all be set in `.env` or overridden via CLI flags (`--domains`, `--url`, `--browser-profile`, `--mode`). Legacy `HARCHIVE_USERNAME` and `HARCHIVE_PASSWORD` remain supported as Talon credential fallbacks.
+
+Browse normally, then press Enter again to stop and flush completed requests. Wait for important downloads or requests to finish before stopping. The browser profile persists locally so subsequent sessions can reuse login state. Use `--channel chrome` to launch installed Chrome with a separate profile instead of bundled Chromium. Multiple domains can be comma-separated, with optional `*.example.org` subdomain patterns (the wildcard does not match the apex). No capture before explicit start; common authentication URLs are excluded. Captures are scoped to chosen hosts; do not record untrusted or unauthorized sessions.
 
 Default body cap is 16 MiB per response, configurable via `--max-body-mb`. Capture failures and over-limit responses are marked or counted; this is not guaranteed lossless, and Playwright may not expose attachment downloads, streaming bodies, or responses lost during navigation. Default capture includes all resource types within the allowed domains. Optional `--include-post-data` records bounded JSON/form request data with heuristic sensitive-key redaction; raw multipart and arbitrary payloads are not recorded.
 
