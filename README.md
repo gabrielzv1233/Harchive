@@ -15,11 +15,13 @@ uv run playwright install chromium
 
 ## Record
 
+Run `uv run harchive record` for Talon defaults. Enter a capture name when prompted. Put `TALON_USERNAME` and `TALON_PASSWORD` in the local ignored `.env` (or use `HARCHIVE_USERNAME` and `HARCHIVE_PASSWORD`). Existing environment variables take precedence. The recorder attempts sign-in before capture and starts automatically when it recognizes the Talon home page. If sign-in requires MFA or cannot be completed automatically, finish it manually and press Enter. Use `--manual-login` to skip automatic sign-in. `HARCHIVE_DOMAINS`, `HARCHIVE_URL` and `HARCHIVE_BROWSER_PROFILE` override defaults.
+
 ```sh
 uv run harchive record --name "Talon research" --domains talon.kirkwood.edu --url https://talon.kirkwood.edu --browser-profile Talon
 ```
 
-Sign in in the dedicated Chromium window, then press Enter in the terminal to start recording. Browse normally. Press Enter again to stop and flush completed requests. Wait for important downloads or requests to finish before stopping. The browser profile persists locally so subsequent sessions can reuse login state. Use `--channel chrome` to launch installed Chrome with a separate profile instead of bundled Chromium. Multiple domains can be comma-separated, with optional `*.example.org` subdomain patterns (the wildcard does not match the apex). No capture before explicit start; common authentication URLs are excluded. Captures are scoped to chosen hosts; do not record untrusted or unauthorized sessions.
+If automatic sign-in is unavailable, sign in in the dedicated Chromium window, then press Enter in the terminal to start recording. Browse normally. Press Enter again to stop and flush completed requests. Wait for important downloads or requests to finish before stopping. The browser profile persists locally so subsequent sessions can reuse login state. Use `--channel chrome` to launch installed Chrome with a separate profile instead of bundled Chromium. Multiple domains can be comma-separated, with optional `*.example.org` subdomain patterns (the wildcard does not match the apex). No capture before explicit start; common authentication URLs are excluded. Captures are scoped to chosen hosts; do not record untrusted or unauthorized sessions.
 
 Default body cap is 16 MiB per response, configurable via `--max-body-mb`. Capture failures and over-limit responses are marked or counted; this is not guaranteed lossless, and Playwright may not expose attachment downloads, streaming bodies, or responses lost during navigation. Default capture includes all resource types within the allowed domains. Optional `--include-post-data` records bounded JSON/form request data with heuristic sensitive-key redaction; raw multipart and arbitrary payloads are not recorded.
 
