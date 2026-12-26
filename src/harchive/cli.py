@@ -11,14 +11,17 @@ from .export import export_har
 
 
 def main():
+    from .login import load_env
+    load_env(Path.cwd() / ".env")
     parser = argparse.ArgumentParser(prog="harchive")
     parser.add_argument("--data", default=os.environ.get("HARCHIVE_DATA", str(Path.home()/".harchive")))
     sub = parser.add_subparsers(dest="command", required=True)
     record = sub.add_parser("record", help="Open Chromium and record scoped traffic")
-    record.add_argument("--name", default="Capture")
-    record.add_argument("--domains", required=True, help="Comma-separated hosts or *.example.org")
-    record.add_argument("--browser-profile", default="Default")
-    record.add_argument("--url")
+    record.add_argument("--name", default=None)
+    record.add_argument("--domains", default=os.environ.get("HARCHIVE_DOMAINS", "talon.kirkwood.edu"), help="Comma-separated hosts or *.example.org")
+    record.add_argument("--browser-profile", default=os.environ.get("HARCHIVE_BROWSER_PROFILE", "Talon"))
+    record.add_argument("--url", default=os.environ.get("HARCHIVE_URL", "https://talon.kirkwood.edu"))
+    record.add_argument("--manual-login", action="store_true")
     record.add_argument("--channel", choices=["chrome", "msedge", "chromium"])
     record.add_argument("--max-body-mb", type=int, default=16)
     record.add_argument("--include-post-data", action="store_true", help="Retain redacted JSON/form request data; review before sharing")
@@ -49,9 +52,11 @@ def main():
     store = Store(args.data)
     if args.command == "record":
         from .recorder import record
+        if args.name is None:
+            args.name = input("Capture name: ").strip() or "Capture"
         domains = [x.strip().lower() for x in args.domains.split(",") if x.strip()]
         asyncio.run(record(store, args.name, domains, args.browser_profile,
-                           args.url, args.max_body_mb, args.channel, args.include_post_data))
+                           args.url, args.max_body_mb, args.channel, args.include_post_data, auto_login=not args.manual_login))
     elif args.command == "serve":
         from .api import create_app
         from waitress import serve
