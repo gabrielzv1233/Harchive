@@ -68,7 +68,7 @@ def entry_for(request, response, error=None, include_post_data=False):
     return meta, entry
 
 
-async def record(store, name, domains, browser_profile, start_url, max_body_mb=16, channel=None, include_post_data=False):
+async def record(store, name, domains, browser_profile, start_url, max_body_mb=16, channel=None, include_post_data=False, auto_login=True):
     from playwright.async_api import async_playwright
     profile_name(browser_profile)
     if not domains or any(not d or "/" in d or ":" in d for d in domains):
@@ -93,8 +93,16 @@ async def record(store, name, domains, browser_profile, start_url, max_body_mb=1
             page = context.pages[0] if context.pages else await context.new_page()
             if start_url:
                 await page.goto(start_url, wait_until="domcontentloaded")
-            print("Sign in normally. Login is NOT recorded. Press Enter here to begin capture.", flush=True)
-            await asyncio.to_thread(input)
+            from .login import login_talon
+            logged_in = False
+            if auto_login and start_url and urlsplit(start_url).hostname == "talon.kirkwood.edu":
+                print("Checking Talon login...", flush=True)
+                logged_in = await login_talon(page)
+            if logged_in:
+                print("Login successful.", flush=True)
+            else:
+                print("Sign in normally. Login is NOT recorded. Press Enter here to begin capture.", flush=True)
+                await asyncio.to_thread(input)
             cid = await asyncio.to_thread(store.begin, name, domains)
 
             async def write():
